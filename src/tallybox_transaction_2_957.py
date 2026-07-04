@@ -2,8 +2,8 @@
 
 """
 Decent TallyBox (Wallet) Transaction Script
-Version: 2.934 (MVP)
-Updated: 2026-06-28
+Version: 2.957 (MVP)
+Updated: 2026-07-04
 
 This script enables a Tallybox wallet (https://wallet.mixoftix.net) for secure management of
 tokens on a DAG network. This implementation provides AES-256-CBC encryption
@@ -41,8 +41,14 @@ GRAPH_DOMAINS = [
     "gpp_venus.mixoftix.net",
     "gpp_pluto.mixoftix.net"
 ]
-# Decent GPP - Live Demo
-GRAPH_URLS = [
+# Decent GPP DW - Live Demo
+GRAPH_URLS_DW = [
+    "gpp_mars.mixoftix.net",
+    "gpp_venus.mixoftix.net",
+    "gpp_pluto.mixoftix.net"
+]
+# Decent GPP ODS
+GRAPH_URLS_ODS = [
     "gpp_mars_ws.mixoftix.net",
     "gpp_venus_ws.mixoftix.net",
     "gpp_pluto_ws.mixoftix.net"
@@ -62,7 +68,7 @@ GRAPH_ZONES = [
 
 # Decent GPP - Research Lab
 """
-GRAPH_URLS = [
+GRAPH_URLS_ODS = [
     "192.168.88.111:701",
     "192.168.88.111:711",
     "192.168.88.111:721"
@@ -279,7 +285,8 @@ def load_wallet(file_path, password, protocol="http", graph="tallybox.mixoftix.n
             "protocol": protocol,
             "graph": graph,  # Kept for compatibility, but we'll override graph_from/graph_to
             "graph_domains": GRAPH_DOMAINS,
-            "graph_urls": GRAPH_URLS
+            "graph_urls_ods": GRAPH_URLS_ODS,
+            "graph_urls_dw": GRAPH_URLS_DW
         }
     except Exception as e:
         raise ValueError(f"Decryption failed or invalid file: {str(e)}")
@@ -346,7 +353,7 @@ def pass_kyc(wallet_state):
             return {"kyc_result": "Invalid selection."}
 
         target_graph = wallet_state["graph_domains"][graph_idx]
-        graph_url = wallet_state["graph_urls"][graph_idx]
+        graph_url = wallet_state["graph_urls_ods"][graph_idx]
 
     except Exception:
         print("Invalid input.")
@@ -361,7 +368,7 @@ def pass_kyc(wallet_state):
         print("National ID and Mobile Number are required.")
         return {"kyc_result": "Missing required information."}
 
-    url = f"{wallet_state['protocol']}://{graph_url}/dmz.asmx/kyc_generate"
+    url = f"{wallet_state['protocol']}://{graph_url}/dmz_ods.asmx/kyc_generate"
     post_data = {
         "app_name": "tallybox",
         "app_version": "2.0",
@@ -403,7 +410,7 @@ def pass_kyc(wallet_state):
         return {"kyc_result": f"Failed to sign KYC: {str(e)}"}
 
     # Broadcast KYC
-    url = f"{wallet_state['protocol']}://{graph_url}/dmz.asmx/kyc_accept"
+    url = f"{wallet_state['protocol']}://{graph_url}/dmz_ods.asmx/kyc_accept"
     post_data = {
         "app_name": "tallybox",
         "app_version": "2.0",
@@ -484,7 +491,7 @@ def fetch_balances(wallet_state):
             continue
 
         # Fetch balances
-        url = f"{wallet_state['protocol']}://{GRAPH_URLS[graph_idx]}/dmz.asmx/ledger_history"
+        url = f"{wallet_state['protocol']}://{GRAPH_URLS_DW[graph_idx]}/dmz_dw.asmx/ledger_history"
         post_data = (
             f"app_name=tallybox&app_version=2.0&in_graph={quote(target_graph)}"
             f"&wallet_address={quote(wallet_state['wallet_address'])}"
@@ -595,11 +602,11 @@ def get_tnx_type_name(tnx_type: str) -> str:
 def fetch_ledger_history_detail(wallet_state, graph_idx: int, currency: str):
     """Fetch and display detailed transaction history with meaningful type names"""
     target_graph = GRAPH_DOMAINS[graph_idx]
-    graph_url = GRAPH_URLS[graph_idx]
+    graph_url = GRAPH_URLS_DW[graph_idx]
 
     print(f"\nFetching latest transactions for {currency} on {target_graph}...\n")
 
-    url = f"{wallet_state['protocol']}://{graph_url}/dmz.asmx/ledger_history_detail"
+    url = f"{wallet_state['protocol']}://{graph_url}/dmz_dw.asmx/ledger_history_detail"
 
     post_data = (
         f"app_name=tallybox&app_version=2.0"
@@ -937,8 +944,8 @@ def prepare_transaction(wallet_state):
 
 def broadcast_transaction(wallet_state, broadcast_data, graph_from_idx):
     """Broadcast with better error reporting"""
-    graph_url = wallet_state["graph_urls"][graph_from_idx]
-    url = f"{wallet_state['protocol']}://{graph_url}/dmz.asmx/order_accept"
+    graph_url = wallet_state["graph_urls_ods"][graph_from_idx]
+    url = f"{wallet_state['protocol']}://{graph_url}/dmz_ods.asmx/order_accept"
     
     post_data = f"app_name=tallybox&app_version=2.0&order_csv={broadcast_data}"
 
