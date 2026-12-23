@@ -1,7 +1,76 @@
-# Decent_TallyBox_Python
-Decent TallyBox 2.932 is an innovative cryptocurrency wallet developed to facilitate digital transactions with simplicity and efficiency. It operates on its own cutting-edge Directed Acyclic Graph (DAG) protocol, reducing transaction costs per transaction as a layer-2 ledger system.
+# Decent TallyBox — Python Edition
 
-# Requirements
-To run "Decent Tallybox" wallet script: 
-- ensure you have Python 3.7 or higher installed.
-- Required dependencies: pip install ecdsa cryptography requests
+Source-available desktop vault provisioning and multi-chain hardware/software wallet suite for the **TallySafe / TallyBox** ecosystem.
+
+- **License:** Proprietary — Academic, Research & Audit Only (see [`LICENSE`](LICENSE))
+- **Author:** shahiN Noursalehi ([MixofTix](https://mixoftix.net))
+
+---
+
+## Repository Structure
+
+```text
+decent_tallybox_python/
+├── .gitattributes
+├── .gitignore
+├── LICENSE
+├── README.md
+├── requirements.txt
+└── src/
+    ├── dsm_edition/                  # v3.0 — Double-Scrambled-Map (DSM-TSV3) & Multi-Chain Wallet
+    │   ├── tallybox_entropy_3_0.py   # DSM-TSV3 Vault Provisioning, Q.C. & 4KB Simulator Export
+    │   ├── tallybox_wallet_3_0.py    # Unified Multi-Chain Wallet CLI (Vault_XML & Vault_Hard)
+    │   └── core/
+    │       ├── __init__.py
+    │       ├── tallybox_crypto.py    # Keccak-256, RIPEMD-160, Bech32, Base58, RLP & ECC/NN251
+    │       ├── tallybox_signer.py    # Unified Wire Signer (Hardware HID/CDC + Virtual XML OLED)
+    │       ├── tallybox_network.py   # Multi-chain RPC fetchers, broadcasters & exchange quotes
+    │       └── tallybox_builders.py  # Transaction builders & verifiers across 5 coin families
+    └── legacy_edition/               # v2.9x — Classic AES-256-CBC Single-Chain GPP Scripts
+        ├── tallybox_creation_2_934.py
+        └── tallybox_transaction_2_957.py
+```
+
+---
+
+## 1. DSM Edition (`src/dsm_edition/` — v3.0)
+
+The v3.0 edition implements the **Double-Scrambled-Map (`DSM-TSV3`)** storage protocol and a unified `#`-terminated wire-frame signer interface across **5 blockchain families**.
+
+### Dual-Mode Unified Signer (`Vault_Hard` & `Vault_XML`)
+- **`Vault_Hard` (STM32 Hardware Wallet):** Connects to **TallySafe Direct (`VID:0x0483, PID:0x5741`)** or **TallyGate (`PID:0x5740`)** via **Custom HID** or **USB CDC Serial**, requiring physical `[ACP]` button confirmation on the device OLED.
+- **`Vault_XML` (DSM-TSV3 Software Vault):** Unlocks a host-bound `.xml` vault (`M4` hardware/OS binding) in RAM using an anti-keylogger 3-zone hex wheel (`F1..F4` / `< + - =`), renders a 21×5 **Virtual OLED** (`[ACP] [EXP] [REJ]`), derives domain keys via `PBKDF2-HMAC-SHA256(entropy, domain_path, 2048)`, and zeroizes process memory on exit.
+
+### Supported Coin Families (Mainnet & Testnet)
+1. **Family 1 — UTXO (`secp256k1` Native SegWit P2WPKH):** `BTC`, `LTC` (1–3 UTXO selection, live `sat/vB` fee tiers, auto self-change $\ge 546$ sat)
+2. **Family 2 — EVM (`secp256k1`):** `ETH`, `BNB` (EIP-1559 Type-2), `ETC` (Legacy EIP-155)
+3. **Family 3 — SOL (`Ed25519`):** `SOL` (150B transfer), `USDC`, `EURC`, `USDT` (214B `TransferChecked` & 320B idempotent `+ATA` creation)
+4. **Family 4 — ZKL (`nnmod251 | zklock168`):** `AZM` zero-fee session lock rotation ($A_n \rightarrow A_{n+1}$)
+5. **Family 5 — GPP (`secp256r1` DAG):** `TLC`, `2ZR` (`dmz_dw.asmx` balance/history & `dmz_ods.asmx` parcel broadcast)
+
+### Usage (`src/dsm_edition/`)
+```bash
+pip install -r requirements.txt
+cd src/dsm_edition
+
+# Step 1: Create, configure, or audit a DSM-TSV3 XML vault
+python tallybox_entropy_3_0.py
+
+# Step 2: Launch the multi-chain wallet (Vault_XML or Vault_Hard)
+python tallybox_wallet_3_0.py
+```
+
+---
+
+## 2. Legacy Edition (`src/legacy_edition/` — v2.9x)
+
+Archived for audit and reference against early TallyBox DAG wallets (`boxB...` addresses on `gpp_mars` / `gpp_venus` / `gpp_pluto`):
+- **`tallybox_creation_2_934.py`:** Generates a standalone `secp256r1` keypair, derives a TallyBox address (`boxB...`), and encrypts the private key into an XML file using `AES-256-CBC`.
+- **`tallybox_transaction_2_957.py`:** Loads a legacy AES-256-CBC XML wallet to view GPP balances/history, sign offline `secp256r1` DER transfer parcels, complete KYC, and broadcast to `dmz_ods.asmx`.
+
+---
+
+## License & Terms
+
+Copyright (c) 2026 shahiN Noursalehi. All rights reserved.  
+This repository is provided strictly for **academic, research, and security audit purposes**. Forking and submitting public pull requests is permitted, but running, modifying, distributing, or using this code outside this repository is prohibited without explicit permission. See [`LICENSE`](LICENSE) for full terms.

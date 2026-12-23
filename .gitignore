@@ -399,3 +399,15 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Python virtual environments & bytecode
+.venv/
+venv/
+env/
+*.pyo
+*.pyd
+
+# TallyBox sensitive local vault files & exports
+*.xml
+*_sim4k.bin
+offline_*.txt
