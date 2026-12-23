@@ -5,6 +5,9 @@ Source-available desktop vault provisioning and multi-chain hardware/software wa
 - **License:** Proprietary — Academic, Research & Audit Only (see [`LICENSE`](LICENSE))
 - **Author:** shahiN Noursalehi ([MixofTix](https://mixoftix.net))
 
+![TallyBox v3.0 CLI / Vault Selection](tallybox_py_1.png)
+![TallyBox v3.0 CLI / Vault_HARD Preview](tallybox_py_2.png)
+
 ---
 
 ## Repository Structure
@@ -15,7 +18,6 @@ decent_tallybox_python/
 ├── .gitignore
 ├── LICENSE
 ├── README.md
-├── requirements.txt
 └── src/
     ├── dsm_edition/                  # v3.0 — Double-Scrambled-Map (DSM-TSV3) & Multi-Chain Wallet
     │   ├── tallybox_entropy_3_0.py   # DSM-TSV3 Vault_XML Provisioning, Q.C. & 4KB Simulator Export
@@ -50,7 +52,7 @@ The v3.0 edition implements the **Double-Scrambled-Map (`DSM-TSV3`)** storage pr
 
 ### Usage (`src/dsm_edition/`)
 ```bash
-pip install -r requirements.txt
+pip install cryptography hidapi pyserial
 cd src/dsm_edition
 
 # Step 1: Create, configure, or audit a DSM-TSV3 XML vault
