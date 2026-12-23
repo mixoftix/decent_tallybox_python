@@ -72,6 +72,14 @@ Archived for audit and reference against early TallyBox DAG wallets (`boxB...` a
 
 ---
 
+## Security Notice & `Vault_XML` Disclaimer
+
+- **Recommended Role (`Vault_XML` vs. `Vault_Hard`):** `Vault_XML` is intended primarily for **Testnet validation, protocol research, and offline auditing** (and defaults to Testnet in the CLI). For Mainnet custody, use **`Vault_Hard`** (STM32 TallySafe hardware), where private keys remain isolated inside dedicated microcontroller silicon and require physical button confirmation (`[ACP]`).
+- **Strict Host Hardware & OS Binding:** Under `M4` binding mode, `DSM-TSV3` derives decryption keys from your machine's SMBIOS UUID, motherboard serial, CPU ID, OS machine ID, and user SID. **Replacing hardware, reinstalling/migrating your OS, or copying the `.xml` file to a different computer will render the vault undecryptable.** Always keep an offline physical backup of your raw 64–256 hex recovery entropy.
+- **Host Environment Risk:** Although `Vault_XML` implements an anti-keylogger 3-zone hex wheel and overwrites session buffers on exit, running a software vault on a general-purpose operating system carries inherent host-level risks (malware, memory dumps, or OS swap files) that do not apply to dedicated hardware wallets.
+
+---
+
 ## License & Terms
 
 Copyright (c) 2026 shahiN Noursalehi. All rights reserved.  
