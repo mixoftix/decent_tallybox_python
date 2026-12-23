@@ -80,6 +80,12 @@ Archived for audit and reference against early TallyBox DAG wallets (`boxB...` a
 
 ---
 
+## Acknowledgements
+
+- Special thanks to **Gemini (by Google)**, for its collaborative assistance in building TallyBox 3.0, DSM Edition.
+
+---
+
 ## License & Terms
 
 Copyright (c) 2026 shahiN Noursalehi. All rights reserved.  
