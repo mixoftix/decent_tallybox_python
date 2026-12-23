@@ -18,7 +18,7 @@ decent_tallybox_python/
 ├── requirements.txt
 └── src/
     ├── dsm_edition/                  # v3.0 — Double-Scrambled-Map (DSM-TSV3) & Multi-Chain Wallet
-    │   ├── tallybox_entropy_3_0.py   # DSM-TSV3 Vault Provisioning, Q.C. & 4KB Simulator Export
+    │   ├── tallybox_entropy_3_0.py   # DSM-TSV3 Vault_XML Provisioning, Q.C. & 4KB Simulator Export
     │   ├── tallybox_wallet_3_0.py    # Unified Multi-Chain Wallet CLI (Vault_XML & Vault_Hard)
     │   └── core/
     │       ├── __init__.py
