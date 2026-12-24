@@ -27,6 +27,7 @@ decent_tallybox_python/
     │       ├── tallybox_crypto.py    # Keccak-256, RIPEMD-160, Bech32, Base58, RLP & ECC/NN251
     │       ├── tallybox_signer.py    # Unified Wire Signer (Hardware HID/CDC + Virtual XML OLED)
     │       ├── tallybox_network.py   # Multi-chain RPC fetchers, broadcasters & exchange quotes
+    │       ├── tallybox_state.py     # XML network endpoint & GPP graph manifest manager
     │       └── tallybox_builders.py  # Transaction builders & verifiers across 5 coin families
     └── legacy_edition/               # v2.9x — Classic AES-256-CBC Single-Chain GPP Scripts
         ├── tallybox_creation_2_934.py
@@ -61,6 +62,7 @@ python tallybox_entropy_3_0.py
 # Step 2: Launch the multi-chain wallet (Vault_XML or Vault_Hard)
 python tallybox_wallet_3_0.py
 ```
+- **Network Configuration (`tallybox_wallet_endpoints.xml`):** Automatically generated on first launch to store RPC/API endpoints, exchange price providers, and GPP graph manifests (`Mars`, `Venus`, `Pluto`, `Testnet`) with per-token routing—edit this XML file anytime to point to custom RPC nodes or private endpoints without modifying Python code.
 
 ---
 

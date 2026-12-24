@@ -2,21 +2,18 @@
 """
 Decent TallyBox Multi-Chain Wallet & Hardware Protocol Client
 File: tallybox_wallet_3_0.py (Version 3.0)
-Updated: 2026-12-23
+Updated: 2026-12-24
 
 Unifies Vault_XML (DSM-TSV3 software vault) and Vault_Hard (STM32 via HID/CDC)
-behind a single wire-frame protocol across all 5 coin families:
-  Family 1: UTXO (BTC / LTC)
-  Family 2: EVM  (ETH / BNB / ETC)
-  Family 3: SOL  (SOL / USDC / EURC / USDT)
-  Family 4: ZKL  (AZM)
-  Family 5: GPP  (TLC / 2ZR — secp256r1 DAG)
+behind a single wire-frame protocol across all 5 coin families, reading RPC/API
+endpoints and GPP graph manifests dynamically from 'tallybox_wallet_endpoints.xml'.
 
 Copyright (c) 2026 shahiN Noursalehi. All rights reserved.
 Licensed for academic, research, and audit purposes only (see LICENSE).
 Commercial use, execution, modification, or redistribution outside this repository is prohibited.
 
 MixofTix Was Here!
+by shahiN Noursalehi
 """
 
 import os
@@ -40,10 +37,10 @@ if os.name == "nt":
 # =========================================================================
 ANSI_GREEN_BG = "\033[42;97;1m"             # Bright White text on Green background (Mainnet)
 ANSI_YELLOW_BG = "\033[48;5;226;38;5;16m"   # Pitch-Black text on Bright Yellow background (Testnet)
-ANSI_CYAN_BG = "\033[48;5;51;38;5;16m"      # Pitch-Black text on Bright Cyan background (Account #)
+ANSI_CYAN_BG = "\033[48;5;51;38;5;16m"      # Pitch-Black text on Bright Cyan background (Account # / Balance)
 ANSI_BLUE_BG = "\033[48;5;27;97;1m"         # Bright White text on Deep Blue background (Vault_Hard)
 ANSI_MAGENTA_BG = "\033[48;5;129;97;1m"     # Bright White text on Magenta background (Vault_XML)
-ANSI_WHITE_BG = "\033[48;5;255;38;5;16m"    # Pitch-Black text on White background (Navigation Path)
+ANSI_WHITE_BG = "\033[48;5;255;38;5;16m"    # Pitch-Black text on White background (Navigation Path / Options)
 ANSI_ORANGE_BG = "\033[48;5;208;38;5;16m"   # Pitch-Black text on Orange background (Wallet Address)
 ANSI_DIM = "\033[2m"
 ANSI_RESET = "\033[0m"
@@ -62,7 +59,7 @@ def env_banner(is_testnet: bool) -> str:
     return f"{ANSI_GREEN_BG} MAINNET MODE {ANSI_RESET}"
 
 def acct_banner(account_index: int) -> str:
-    return f"{ANSI_CYAN_BG} Account #{account_index} {ANSI_RESET}"
+    return f"{ANSI_CYAN_BG} Acct #{account_index} {ANSI_RESET}"
 
 def signer_banner(sess: WalletSession) -> str:
     bg = ANSI_BLUE_BG if sess.vault_type == "HARD" else ANSI_MAGENTA_BG
@@ -123,17 +120,17 @@ def wire_sign_frame(signer: tsigner.TallyWireSigner, wire_frame: str) -> str:
     if payload.lower().startswith("err") or not payload:
         raise RuntimeError(f"Signer error: {resp}")
     return payload
-
 # =========================================================================
 # --- 2. SESSION-LOCKED VAULT INITIALIZATION (XML vs. HARD) ---
 # =========================================================================
 def init_vault_session() -> WalletSession | None:
     print("\n============================================================")
-    print(f" {path_banner('TallyBox Multi-Chain Wallet v3.0 (Unified Wire Protocol)')}")
-    print("    Vault source is locked per session (quit to switch)")
+    print("  TallyBox Multi-Chain Wallet v3.0 (Unified Wire Protocol)")
+    print("  Note: Vault source is locked per session (quit to switch).")
     print("============================================================")
     print(f"{path_banner('1)')} Vault_XML  (DSM-TSV3 Encrypted Local XML File)")
     print(f"{path_banner('2)')} Vault_Hard (STM32 TallySafe / TallyGate via HID or CDC)")
+    print("----------------------------")
     print(f"{path_banner('3)')} Quit")
 
     vchoice = input("\nSelect Vault Source (1, 2, or 3): ").strip().lower()
@@ -160,8 +157,7 @@ def init_vault_session() -> WalletSession | None:
         print(f"[OK] {signer.mode_label} | {pong} | {huid}")
     else:
         vault_type = "HARD"
-        print("\n----------------------------")
-        print("Select Hardware Transport:")
+        print("\nSelect Hardware Transport:")
         print(f"{path_banner('1)')} Custom HID (VID:0x0483 PID:0x5740/0x5741 — Default)")
         print(f"{path_banner('2)')} USB CDC Serial COM Port")
         tchoice = input("Select transport (1 or 2, default 1): ").strip() or "1"
@@ -170,27 +166,24 @@ def init_vault_session() -> WalletSession | None:
             ports = tsigner.HardwareVaultSigner.enumerate_cdc_ports()
             if not ports:
                 raise RuntimeError("No serial COM ports detected.")
-            print("\n----------------------------")
-            print("Available COM Ports:")
+            print("\nAvailable COM Ports:")
             for idx, p in enumerate(ports, 1):
-                print(f"  {path_banner('[' + str(idx) + ']')} {p}")
+                print(f"  [{idx}] {p}")
             p_in = input(f"Select port (1..{len(ports)}, default 1): ").strip() or "1"
             p_idx = int(p_in) - 1
             if not (0 <= p_idx < len(ports)):
                 raise ValueError("Invalid COM port selection.")
-            print("\n----------------------------")
             baud_in = input("Baudrate (115200 or 9600, default 115200): ").strip() or "115200"
             signer = tsigner.HardwareVaultSigner("CDC", ports[p_idx], baudrate=int(baud_in))
         else:
             hids = tsigner.HardwareVaultSigner.enumerate_hid_devices()
             if not hids:
                 raise RuntimeError("No TallySafe (0x5741) or TallyGate (0x5740) Custom HID interface found.")
-            print("\n----------------------------")
-            print("Detected TallySafe HID Interfaces:")
+            print("\nDetected TallySafe HID Interfaces:")
             for idx, hinfo in enumerate(hids, 1):
                 pid = hinfo.get("product_id", 0)
                 pname = tsigner.TALLY_USB_PIDS.get(pid, "TallySafe HID")
-                print(f"  {path_banner('[' + str(idx) + ']')} {pname} (VID:0x0483, PID:0x{pid:04X})")
+                print(f"  [{idx}] {pname} (VID:0x0483, PID:0x{pid:04X})")
             h_in = input(f"Select HID interface (1..{len(hids)}, default 1): ").strip() or "1"
             h_idx = int(h_in) - 1
             if not (0 <= h_idx < len(hids)):
@@ -201,20 +194,17 @@ def init_vault_session() -> WalletSession | None:
         huid = signer.send_frame("HUID#", timeout_sec=3.0)
         print(f"[OK] Connected: {signer.mode_label} | {pong} | {huid}")
 
-    print("\n----------------------------")
-    acct_str = input(f"Enter Wallet {acct_banner('')} (default 0): ").strip()
+    acct_str = input("\nEnter Wallet Account # (default 0): ").strip()
     acct_idx = int(acct_str) if acct_str.isdigit() else 0
 
     if vault_type == "XML":
         opt_main = "[1] Mainnet"
         opt_test = f"{ANSI_YELLOW_BG} [2] Testnet (Default) {ANSI_RESET}"
-        print("\n----------------------------")
         net_str = input(f"Select Network — {opt_main} or {opt_test}: ").strip()
         is_test = (net_str != "1")
     else:
         opt_main = f"{ANSI_GREEN_BG} [1] Mainnet (Default) {ANSI_RESET}"
         opt_test = "[2] Testnet"
-        print("\n----------------------------")
         net_str = input(f"Select Network — {opt_main} or {opt_test}: ").strip()
         is_test = (net_str == "2")
 
@@ -237,7 +227,9 @@ def workflow_family_utxo(sess: WalletSession) -> None:
         print_session_header(sess, "Main / UTXO")
         for i, c in enumerate(coins, 1):
             print(f"{path_banner(str(i) + ')')} {c.upper()}")
+        print("----------------------------")
         print(f"{path_banner('0)')} Back to Main")
+
         choice = input("Select Asset: ").strip().lower()
         if choice in ("0", "b", "back"):
             return
@@ -262,6 +254,7 @@ def workflow_family_utxo(sess: WalletSession) -> None:
             print("\nNext Steps:")
             print(f"{path_banner('1)')} Fetch Balance, UTXOs & Live Fees")
             print(f"{path_banner('2)')} Sign & Broadcast New Transaction")
+            print("----------------------------")
             print(f"{path_banner('0)')} Back to Asset List")
             act = input("Select Option: ").strip()
 
@@ -269,14 +262,16 @@ def workflow_family_utxo(sess: WalletSession) -> None:
                 break
             elif act == "1":
                 utxos, total_sat, fees = tnet.fetch_utxos_and_fees(coin, sess.is_testnet, my_addr)
-                print(f"\n[BAL ] {fmt_bal(f'{total_sat / 1e8:.8f} {coin.upper()}')} ({total_sat:,} sat across {len(utxos)} UTXO)")
+                bal_lbl = f"{total_sat / 1e8:.8f} {coin.upper()}"
+                print(f"\n[BAL ] {fmt_bal(bal_lbl)} ({total_sat:,} sat across {len(utxos)} UTXO)")
                 print(f"[FEES] Eco={fees.economy} | Std={fees.standard} | Fast={fees.priority} sat/vB")
                 for idx, u in enumerate(utxos, 1):
                     st = "Confirmed" if u.confirmed else "Mempool"
                     print(f"  [{idx}] {u.value_sat:>10,} sat | {u.txid}:{u.vout} [{st}]")
             elif act == "2":
                 utxos, total_sat, fees = tnet.fetch_utxos_and_fees(coin, sess.is_testnet, my_addr)
-                print(f"\n[BAL ] {fmt_bal(f'{total_sat / 1e8:.8f} {coin.upper()}')} ({total_sat:,} sat across {len(utxos)} UTXO)")
+                bal_lbl = f"{total_sat / 1e8:.8f} {coin.upper()}"
+                print(f"\n[BAL ] {fmt_bal(bal_lbl)} ({total_sat:,} sat across {len(utxos)} UTXO)")
                 print(f"[FEES] Eco={fees.economy} | Std={fees.standard} | Fast={fees.priority} sat/vB")
                 if not utxos:
                     print("[INFO] No unspent UTXOs available to spend.")
@@ -298,7 +293,7 @@ def workflow_family_utxo(sess: WalletSession) -> None:
                 amt_coin = float(input(f"Send amount ({coin.upper()}): ").strip())
                 out_sat = int(round(amt_coin * 1e8))
 
-                tier = input("Fee speed [1=Eco, 2=Std, 3=Fast] (default 2): ").strip() or "2"
+                tier = input(f"Fee speed [1=Eco({fees.economy}), 2=Std({fees.standard}), 3=Fast({fees.priority})] (default 2): ").strip() or "2"
                 rate = fees.economy if tier == "1" else (fees.priority if tier == "3" else fees.standard)
                 est_fee, vbytes, _ = tnet.calculate_utxo_fee(len(chosen_utxos), total_in, out_sat, rate)
 
@@ -358,6 +353,7 @@ def workflow_family_evm(sess: WalletSession) -> None:
         print_session_header(sess, "Main / EVM")
         for i, c in enumerate(coins, 1):
             print(f"{path_banner(str(i) + ')')} {c.upper()}")
+        print("----------------------------")
         print(f"{path_banner('0)')} Back to Main")
 
         choice = input("Select Asset: ").strip().lower()
@@ -384,6 +380,7 @@ def workflow_family_evm(sess: WalletSession) -> None:
             print("\nNext Steps:")
             print(f"{path_banner('1)')} Fetch Balance, Nonce & Live Gas")
             print(f"{path_banner('2)')} Sign & Broadcast New Transaction")
+            print("----------------------------")
             print(f"{path_banner('0)')} Back to Asset List")
             act = input("Select Option: ").strip()
 
@@ -391,11 +388,13 @@ def workflow_family_evm(sess: WalletSession) -> None:
                 break
             elif act == "1":
                 nonce, bal_wei, fees = tnet.fetch_evm_account_and_fees(coin, sess.is_testnet, my_addr)
-                print(f"\n[BAL ] {fmt_bal(f'{bal_wei / 1e18:.8f} {coin.upper()}')} ({bal_wei:,} wei) | Nonce: {nonce}")
+                bal_lbl = f"{bal_wei / 1e18:.8f} {coin.upper()}"
+                print(f"\n[BAL ] {fmt_bal(bal_lbl)} ({bal_wei:,} wei) | Nonce: {nonce}")
                 print(f"[GAS ] Eco={fees.eco_max_fee}g | Std={fees.std_max_fee}g | Fast={fees.pri_max_fee}g")
             elif act == "2":
                 nonce, bal_wei, fees = tnet.fetch_evm_account_and_fees(coin, sess.is_testnet, my_addr)
-                print(f"\n[BAL ] {fmt_bal(f'{bal_wei / 1e18:.8f} {coin.upper()}')} ({bal_wei:,} wei) | Nonce: {nonce}")
+                bal_lbl = f"{bal_wei / 1e18:.8f} {coin.upper()}"
+                print(f"\n[BAL ] {fmt_bal(bal_lbl)} ({bal_wei:,} wei) | Nonce: {nonce}")
                 print(f"[GAS ] Eco={fees.eco_max_fee}g | Std={fees.std_max_fee}g | Fast={fees.pri_max_fee}g")
 
                 to_addr = input(f"\nRecipient {coin.upper()} address (0x...): ").strip()
@@ -473,6 +472,7 @@ def workflow_family_sol(sess: WalletSession) -> None:
         print_session_header(sess, "Main / SOL")
         for i, a in enumerate(assets, 1):
             print(f"{path_banner(str(i) + ')')} {a.upper()}")
+        print("----------------------------")
         print(f"{path_banner('0)')} Back to Main")
 
         choice = input("Select Asset: ").strip().lower()
@@ -501,6 +501,7 @@ def workflow_family_sol(sess: WalletSession) -> None:
             print("\nNext Steps:")
             print(f"{path_banner('1)')} Fetch Balance, Blockhash & ATA Status")
             print(f"{path_banner('2)')} Sign & Broadcast New Transaction")
+            print("----------------------------")
             print(f"{path_banner('0)')} Back to Asset List")
             act = input("Select Option: ").strip()
 
@@ -508,32 +509,32 @@ def workflow_family_sol(sess: WalletSession) -> None:
                 break
             elif act == "1":
                 lamports, latest_bh = tnet.fetch_sol_account_and_blockhash(sess.is_testnet, my_addr)
+                sol_lbl = f"{lamports / 1e9:.8f} SOL"
                 if spl_tok:
                     mint_b58 = spl_tok.devnet_mint_b58 if sess.is_testnet else spl_tok.mainnet_mint_b58
                     src_ata = tbuild.TxBuilderSol.derive_ata_address_b58(my_addr, mint_b58)
                     exists, raw_u, ui_s = tnet.fetch_sol_spl_token_balance(sess.is_testnet, src_ata)
-                    ata_note = f"{fmt_bal(f'{ui_s} {spl_tok.label}')} ({raw_u} units)" if exists else f"{fmt_bal(f'0.000000 {spl_tok.label}')} (ATA Not Initialized)"
-                    print(f"\n[BAL ] {ata_note} | Native: {fmt_bal(f'{lamports / 1e9:.8f} SOL')}")
+                    tok_lbl = f"{ui_s} {spl_tok.label}" if exists else f"0.000000 {spl_tok.label}"
+                    ata_note = f"{fmt_bal(tok_lbl)} ({raw_u} units)" if exists else f"{fmt_bal(tok_lbl)} (ATA Not Initialized)"
+                    print(f"\n[BAL ] {ata_note} | Native: {fmt_bal(sol_lbl)}")
                 else:
-                    print(f"\n[BAL ] {fmt_bal(f'{lamports / 1e9:.8f} SOL')} ({lamports:,} lamports)")
-
+                    print(f"\n[BAL ] {fmt_bal(sol_lbl)} ({lamports:,} lamports)")
                 print(f"[HASH] Latest Finalized Blockhash: {latest_bh}")
             elif act == "2":
                 lamports, fresh_bh = tnet.fetch_sol_account_and_blockhash(sess.is_testnet, my_addr)
+                sol_lbl = f"{lamports / 1e9:.8f} SOL"
                 src_raw_units = 0
                 if spl_tok:
                     mint_b58 = spl_tok.devnet_mint_b58 if sess.is_testnet else spl_tok.mainnet_mint_b58
                     src_ata = tbuild.TxBuilderSol.derive_ata_address_b58(my_addr, mint_b58)
                     exists, src_raw_units, ui_s = tnet.fetch_sol_spl_token_balance(sess.is_testnet, src_ata)
-
-                    ata_note = f"{fmt_bal(f'{ui_s} {spl_tok.label}')} ({src_raw_units} units)" if exists else f"{fmt_bal(f'0.000000 {spl_tok.label}')} (ATA Not Initialized)"
-                    print(f"\n[BAL ] {ata_note} | Native: {fmt_bal(f'{lamports / 1e9:.8f} SOL')}")
-
+                    tok_lbl = f"{ui_s} {spl_tok.label}" if exists else f"0.000000 {spl_tok.label}"
+                    print(f"\n[BAL ] {fmt_bal(tok_lbl)} ({src_raw_units:,} units) | Native: {fmt_bal(sol_lbl)}")
                     if not exists or src_raw_units == 0:
                         print(f"[ERR] Insufficient {spl_tok.label} balance (0 units).")
                         continue
                 else:
-                    print(f"\n[BAL ] {fmt_bal(f'{lamports / 1e9:.8f} SOL')} ({lamports:,} lamports)")
+                    print(f"\n[BAL ] {fmt_bal(sol_lbl)} ({lamports:,} lamports)")
 
                 to_addr = input("\nRecipient Solana Base58 address: ").strip()
                 if not to_addr:
@@ -624,6 +625,7 @@ def workflow_family_zkl(sess: WalletSession) -> None:
     while True:
         print_session_header(sess, "Main / ZKL")
         print(f"{path_banner('1)')} AZM")
+        print("----------------------------")
         print(f"{path_banner('0)')} Back to Main")
 
         choice = input("Select Asset: ").strip().lower()
@@ -651,6 +653,7 @@ def workflow_family_zkl(sess: WalletSession) -> None:
             print("\nNext Steps:")
             print(f"{path_banner('1)')} Preview Next Rotated Change Lock (A_{{n+1}})")
             print(f"{path_banner('2)')} Sign Zero-Fee ZK-Lock Spend")
+            print("----------------------------")
             print(f"{path_banner('0)')} Back to Asset List")
             act = input("Select Option: ").strip()
 
@@ -702,6 +705,7 @@ def workflow_family_gpp(sess: WalletSession) -> None:
         print_session_header(sess, "Main / GPP")
         for i, c in enumerate(coins, 1):
             print(f"{path_banner(str(i) + ')')} {c.upper()}")
+        print("----------------------------")
         print(f"{path_banner('0)')} Back to Main")
 
         choice = input("Select Asset: ").strip().lower()
@@ -719,38 +723,46 @@ def workflow_family_gpp(sess: WalletSession) -> None:
         pub_hex = wire_get_pubkey(sess.signer, path)
         ident = tbuild.TxBuilderGpp.derive_tallybox_identity(tcrypto.hex_to_bytes(pub_hex), sess.is_testnet)
         my_addr = ident[0]
-        domains = ["gpp_test.mixoftix.net"] if sess.is_testnet else tbuild.GPP_GRAPH_DOMAINS
 
         while True:
+            graphs = tnet.get_available_gpp_graphs(sess.is_testnet, coin)
+            if not graphs:
+                raise RuntimeError(f"No GPP graph in tallybox_wallet_endpoints.xml supports {coin.upper()} on {'Testnet' if sess.is_testnet else 'Mainnet'}.")
+
             print_session_header(sess, f"Main / GPP / {coin.upper()}")
             print_wallet_address(f"{coin.upper()} (#{sess.account_index})", my_addr)
             print("\nNext Steps:")
             print(f"{path_banner('1)')} Fetch Balances & Ledger History")
             print(f"{path_banner('2)')} Sign & Broadcast Transfer Parcel")
+            print("----------------------------")
             print(f"{path_banner('0)')} Back to Asset List")
             act = input("Select Option: ").strip()
 
             if act == "0":
                 break
             elif act in ("1", "2"):
-                print("\nAvailable Graph Domains:")
-                for idx, d in enumerate(domains, 1):
-                    print(f"{path_banner(str(idx) + ')')} {d}")
-                g_from_in = input(f"Select Graph From (1..{len(domains)}, default 1): ").strip() or "1"
-                g_from = domains[max(0, min(len(domains) - 1, int(g_from_in) - 1))]
+                print(f"\nSupported Graph Domains for {coin.upper()}:")
+                for idx, g in enumerate(graphs, 1):
+                    tok_lbl = ",".join(g["tokens"])
+                    print(f"  {path_banner(str(idx) + ')')} {g['zone']} — {g['domain']} [{tok_lbl}]")
+                g_from_in = input(f"Select Graph From (1..{len(graphs)}, default 1): ").strip() or "1"
+                sel_from = graphs[max(0, min(len(graphs) - 1, int(g_from_in) - 1))]
+                g_from = sel_from["domain"]
+                proto = sel_from.get("protocol", "https")
 
                 if act == "1":
-                    bals = tnet.fetch_gpp_balances(g_from, my_addr)
-                    print(f"\n=== Balances on {g_from} ===")
+                    bals = tnet.fetch_gpp_balances(g_from, my_addr, protocol=proto)
+                    print(f"\n=== Balances on {g_from} ({sel_from['zone']}) ===")
                     for sym, val in (bals.items() or [(coin.upper(), "0.00000000")]):
                         print(f"  {sym:>4} : {fmt_bal(val)}")
-                    cur_bal, txns = tnet.fetch_gpp_history_detail(g_from, my_addr, coin.upper())
-                    print(f"\n=== Latest {coin.upper()} History (Balance: {cur_bal}) ===")
+                    cur_bal, txns = tnet.fetch_gpp_history_detail(g_from, my_addr, coin.upper(), protocol=proto)
+                    print(f"\n=== Latest {coin.upper()} History (Balance: {fmt_bal(cur_bal)}) ===")
                     for i, tx in enumerate(txns[:10], 1):
                         print(f"  {i:2d}. Type={tx['tnx_type']} | ID={tx['tnx_id']} | Amt={tx['currency_amount']} | Left={tx['left_amount']}")
                 else:
-                    g_to_in = input(f"Select Graph To (1..{len(domains)}, default {g_from_in}): ").strip() or g_from_in
-                    g_to = domains[max(0, min(len(domains) - 1, int(g_to_in) - 1))]
+                    g_to_in = input(f"Select Graph To (1..{len(graphs)}, default {g_from_in}): ").strip() or g_from_in
+                    sel_to = graphs[max(0, min(len(graphs) - 1, int(g_to_in) - 1))]
+                    g_to = sel_to["domain"]
 
                     wallet_to = input("Recipient Wallet (boxB... / tboxB...): ").strip()
                     amt_val = float(input(f"Amount ({coin.upper()}): ").strip())
@@ -778,7 +790,7 @@ def workflow_family_gpp(sess: WalletSession) -> None:
 
                     bcast = input("Broadcast GPP parcel now? (y/N): ").strip().lower()
                     if bcast in ("y", "yes"):
-                        br = tnet.broadcast_gpp(res.broadcast_order_csv)
+                        br = tnet.broadcast_gpp(res.broadcast_order_csv, is_testnet=sess.is_testnet, protocol=proto, custom_ods_host=sel_from.get("ods_host", ""))
                         print(f"[BROADCAST {'OK' if br.success else 'FAIL'}] ({br.endpoint_used}) -> {br.txid_or_response}")
             else:
                 print("[ERR] Invalid option.")
@@ -804,11 +816,12 @@ def main() -> None:
             print(f"{path_banner('1)')} Family 1: UTXO (BTC / LTC)")
             print(f"{path_banner('2)')} Family 2: EVM  (ETH / BNB / ETC)")
             print(f"{path_banner('3)')} Family 3: SOL  (SOL / USDC / EURC / USDT)")
-            print(f"{path_banner('4)')} Family 4: ZKL  (AZM)")
+            print(f"{path_banner('4)')} Family 4: ZKL  (AZM — nnmod251)")
             print(f"{path_banner('5)')} Family 5: GPP  (TLC / 2ZR)")
             print("------------------------------------------------------------")
             print(f"{path_banner('A)')} Change Wallet Account #")
             print(f"{path_banner('N)')} Toggle Mainnet / Testnet")
+            print("----------------------------")
             print(f"{path_banner('Q)')} Quit & Zeroize Session")
 
             choice = input("\nSelect option (1..5, A, N, or Q): ").strip().lower()
