@@ -521,7 +521,7 @@ def workflow_family_sol(sess: WalletSession) -> None:
                     print(f"\n[BAL ] {fmt_bal(sol_lbl)} ({lamports:,} lamports)")
                 print(f"[HASH] Latest Finalized Blockhash: {latest_bh}")
             elif act == "2":
-                lamports, fresh_bh = tnet.fetch_sol_account_and_blockhash(sess.is_testnet, my_addr)
+                lamports, _ = tnet.fetch_sol_account_and_blockhash(sess.is_testnet, my_addr)
                 sol_lbl = f"{lamports / 1e9:.8f} SOL"
                 src_raw_units = 0
                 if spl_tok:
@@ -588,7 +588,9 @@ def workflow_family_sol(sess: WalletSession) -> None:
                         continue
                     oled_line = f"OLED -> Amt: {amt_val:.8f} SOL ({raw_amount:,} lamports) | Fee: {fee_lamports / 1e9:.8f} SOL ({fee_lamports:,} lamports)"
 
-                print(f"\n[HASH] Auto-synced Finalized Blockhash : {fresh_bh}")
+                # Re-fetch fresh blockhash right before device signing (mirrors C# Step 3/5)
+                _, fresh_bh = tnet.fetch_sol_account_and_blockhash(sess.is_testnet, my_addr)
+                print(f"\n[HASH] Auto-synced Fresh Blockhash : {fresh_bh}")
                 print(f"  {oled_line}")
 
                 req = tbuild.TxRequestSol(
@@ -697,12 +699,19 @@ def workflow_family_zkl(sess: WalletSession) -> None:
                 print("[ERR] Invalid option.")
 
 # =========================================================================
-# --- 7. FAMILY 5: GPP (TLC / 2ZR — SECP256R1 DAG PARCEL & HISTORY) ---
+# --- 7. FAMILY 5: GPP (GPP / 2ZR / IRR — SECP256R1 DAG PARCEL) ---
 # =========================================================================
 def workflow_family_gpp(sess: WalletSession) -> None:
-    coins = ["tlc", "2zr"]
+    coins = ["gpp", "2zr", "irr"]
+    net_code = "testnet" if sess.is_testnet else "mainnet"
+    base_path = f"secp256r1|gpp|base58|{net_code}|{sess.account_index}"
+    pub_hex = wire_get_pubkey(sess.signer, base_path)
+    ident = tbuild.TxBuilderGpp.derive_tallybox_identity(tcrypto.hex_to_bytes(pub_hex), sess.is_testnet)
+    my_addr = ident[0]
+
     while True:
         print_session_header(sess, "Main / GPP")
+        print_wallet_address(f"GPP Unified (#{sess.account_index})", my_addr)
         for i, c in enumerate(coins, 1):
             print(f"{path_banner(str(i) + ')')} {c.upper()}")
         print("----------------------------")
@@ -711,26 +720,26 @@ def workflow_family_gpp(sess: WalletSession) -> None:
         choice = input("Select Asset: ").strip().lower()
         if choice in ("0", "b", "back"):
             return
-        if choice in ("1", "tlc"):
-            coin = "tlc"
+        if choice in ("1", "gpp"):
+            coin = "gpp"
         elif choice in ("2", "2zr"):
             coin = "2zr"
+        elif choice in ("3", "irr"):
+            coin = "irr"
         else:
             print("[ERR] Invalid selection.")
             continue
 
-        path = f"secp256r1|{coin}|base58|{'testnet' if sess.is_testnet else 'mainnet'}|{sess.account_index}"
-        pub_hex = wire_get_pubkey(sess.signer, path)
-        ident = tbuild.TxBuilderGpp.derive_tallybox_identity(tcrypto.hex_to_bytes(pub_hex), sess.is_testnet)
-        my_addr = ident[0]
-
         while True:
             graphs = tnet.get_available_gpp_graphs(sess.is_testnet, coin)
-            if not graphs:
-                raise RuntimeError(f"No GPP graph in tallybox_wallet_endpoints.xml supports {coin.upper()} on {'Testnet' if sess.is_testnet else 'Mainnet'}.")
-
             print_session_header(sess, f"Main / GPP / {coin.upper()}")
             print_wallet_address(f"{coin.upper()} (#{sess.account_index})", my_addr)
+
+            if not graphs:
+                print(f"\n[INFO] No graph domains configured for {coin.upper()} on {'Testnet' if sess.is_testnet else 'Mainnet'} in tallybox_wallet_endpoints.xml.")
+                input("Press Enter to go back...")
+                break
+
             print("\nNext Steps:")
             print(f"{path_banner('1)')} Fetch Balances & Ledger History")
             print(f"{path_banner('2)')} Sign & Broadcast Transfer Parcel")
@@ -764,7 +773,7 @@ def workflow_family_gpp(sess: WalletSession) -> None:
                     sel_to = graphs[max(0, min(len(graphs) - 1, int(g_to_in) - 1))]
                     g_to = sel_to["domain"]
 
-                    wallet_to = input("Recipient Wallet (boxB... / tboxB...): ").strip()
+                    wallet_to = input("Recipient Wallet (boxB...): ").strip()
                     amt_val = float(input(f"Amount ({coin.upper()}): ").strip())
                     order_id = input("Optional Order ID (or Enter): ").strip()
 
@@ -794,6 +803,7 @@ def workflow_family_gpp(sess: WalletSession) -> None:
                         print(f"[BROADCAST {'OK' if br.success else 'FAIL'}] ({br.endpoint_used}) -> {br.txid_or_response}")
             else:
                 print("[ERR] Invalid option.")
+                
 # =========================================================================
 # --- 8. MAIN SESSION LOOP ---
 # =========================================================================
@@ -817,7 +827,7 @@ def main() -> None:
             print(f"{path_banner('2)')} Family 2: EVM  (ETH / BNB / ETC)")
             print(f"{path_banner('3)')} Family 3: SOL  (SOL / USDC / EURC / USDT)")
             print(f"{path_banner('4)')} Family 4: ZKL  (AZM — nnmod251)")
-            print(f"{path_banner('5)')} Family 5: GPP  (TLC / 2ZR)")
+            print(f"{path_banner('5)')} Family 5: GPP  (GPP / 2ZR / IRR)")
             print("------------------------------------------------------------")
             print(f"{path_banner('A)')} Change Wallet Account #")
             print(f"{path_banner('N)')} Toggle Mainnet / Testnet")

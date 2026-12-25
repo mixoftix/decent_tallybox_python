@@ -426,7 +426,7 @@ class SoftwareXmlVaultSigner(TallyWireSigner):
         chain_tag = f"{'test' if net == 'testnet' else 'main'} #{acct}"
 
         try:
-            derive_path = "|".join(path_parts[:5]) if (curve == "ed25519" and coin == "sol") else domain_path
+            derive_path = "|".join(path_parts[:5]) if ((curve == "ed25519" and coin == "sol") or (curve == "secp256r1" and coin == "gpp")) else domain_path
             priv_32 = tcrypto.derive_domain_privkey(self._get_entropy(), derive_path)
 
             # -------------------------------------------------------------
@@ -628,29 +628,31 @@ class SoftwareXmlVaultSigner(TallyWireSigner):
                 return f"sign~{domain_path}~{base64.b64encode(sig32).decode('ascii')}#"
 
             # -------------------------------------------------------------
-            # FAMILY 5: GPP (secp256r1|<tlc|2zr>|base58|<net>|<acct>)
+            # FAMILY 5: GPP (secp256r1|gpp|base58|<net>|<acct>[|<irr|2zr>])
             # -------------------------------------------------------------
-            if curve == "secp256r1" and coin in ("tlc", "2zr"):
+            if curve == "secp256r1" and coin == "gpp":
+                gpp_tok = path_parts[5].lower() if len(path_parts) >= 6 else "gpp"
+                if gpp_tok not in ("gpp", "irr", "2zr"):
+                    return f"sign~{domain_path}~err_coin#"
+
                 fields = payload.split("|")
                 if len(fields) != 6:
                     return f"sign~{domain_path}~err_fmt#"
                 g_from, g_to_wire, recip_wire, compact_amt, order_id, utc_str = fields
                 g_to = g_to_wire if g_to_wire else g_from
-                is_test = (net == "testnet")
 
                 comp_pub = tcrypto.hex_to_bytes(tcrypto.derive_compressed_pubkey("secp256r1", priv_32))
                 from core.tallybox_builders import TxBuilderGpp
-                ident = TxBuilderGpp.derive_tallybox_identity(comp_pub, is_test)
+                ident = TxBuilderGpp.derive_tallybox_identity(comp_pub, False)
                 sender_addr = ident[0]
 
                 raw_b58 = recip_wire[1:] if recip_wire.startswith(".") else recip_wire
                 md5_11 = hashlib.md5(raw_b58.encode("ascii")).hexdigest()[:11]
-                prefix = "tboxB" if is_test else "boxB"
-                wallet_to = f"{prefix}{md5_11}{raw_b58}"
+                wallet_to = f"boxB{md5_11}{raw_b58}"
                 fmt_amt = f"{float(compact_amt):.8f}"
 
                 rows = [
-                    f"Coin: {coin.upper()}",
+                    f"Coin: {gpp_tok.upper()}",
                     f"Chain: {chain_tag}",
                     f"To: {self._trunc_mid(wallet_to, 7, 6)}",
                     f"Amt: {fmt_amt}",
@@ -659,7 +661,7 @@ class SoftwareXmlVaultSigner(TallyWireSigner):
                 if not self._prompt_virtual_oled_approval("Sign?", rows, wallet_to):
                     return f"sign~{domain_path}~rejected#"
 
-                tx_data = f"{g_from}~{g_to}~{sender_addr}~{wallet_to}~{coin.upper()}~{fmt_amt}~{order_id}~{utc_str}"
+                tx_data = f"{g_from}~{g_to}~{sender_addr}~{wallet_to}~{gpp_tok.upper()}~{fmt_amt}~{order_id}~{utc_str}"
                 sighash = tcrypto.sha256(tx_data.encode("utf-8"))
                 der_sig = tcrypto.sign_digest_r1_der(priv_32, sighash)
                 return f"sign~{domain_path}~{base64.b64encode(der_sig).decode('ascii')}#"

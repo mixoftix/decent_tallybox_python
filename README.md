@@ -49,7 +49,7 @@ The v3.0 edition implements the **Double-Scrambled-Map (`DSM-TSV3`)** storage pr
 2. **Family 2 — EVM (`secp256k1`):** `ETH`, `BNB` (EIP-1559 Type-2), `ETC` (Legacy EIP-155)
 3. **Family 3 — SOL (`Ed25519`):** `SOL` (150B transfer), `USDC`, `EURC`, `USDT` (214B `TransferChecked` & 320B idempotent `+ATA` creation)
 4. **Family 4 — ZKL (`nnmod251 | zklock168`):** `AZM` zero-fee session lock rotation ($A_n \rightarrow A_{n+1}$)
-5. **Family 5 — GPP (`secp256r1` DAG):** `TLC`, `2ZR` (`dmz_dw.asmx` balance/history & `dmz_ods.asmx` parcel broadcast)
+5. **Family 5 — GPP (`secp256r1` DAG):** `GPP`, `IRR`, `2ZR` (`dmz_dw.asmx` balance/history & `dmz_ods.asmx` parcel broadcast)
 
 ### Usage (`src/dsm_edition/`)
 ```bash
@@ -62,7 +62,8 @@ python tallybox_entropy_3_0.py
 # Step 2: Launch the multi-chain wallet (Vault_XML or Vault_Hard)
 python tallybox_wallet_3_0.py
 ```
-- **Network Configuration (`tallybox_wallet_endpoints.xml`):** Automatically generated on first launch to store RPC/API endpoints, exchange price providers, and GPP graph manifests (`Mars`, `Venus`, `Pluto`, `Testnet`) with per-token routing—edit this XML file anytime to point to custom RPC nodes or private endpoints without modifying Python code.
+
+- **Network Configuration (`tallybox_wallet_endpoints.xml`):** Automatically generated on first launch to store RPC/API endpoints, exchange price providers, and GPP graph manifests (`Mars` for `GPP`; `Testnet` for `GPP`, `IRR`, `2ZR`) with per-token routing—edit this XML file anytime to point to custom RPC nodes or private endpoints without modifying Python code.
 
 ---
 

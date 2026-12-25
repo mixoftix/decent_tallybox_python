@@ -76,9 +76,7 @@ def _build_default_endpoints_tree() -> ET.ElementTree:
     ET.SubElement(zkl_m, "endpoint", coin="azm", rpc_url="")
 
     gpp_m = ET.SubElement(mn, "gpp", updated_utc=stamp, manifest_url="wallet.mixoftix.net", protocol="http")
-    ET.SubElement(gpp_m, "graph", domain="gpp_mars.mixoftix.net", ods_host="gpp_mars_ws.mixoftix.net", zone="Mars", tokens="TLC,2ZR")
-    ET.SubElement(gpp_m, "graph", domain="gpp_venus.mixoftix.net", ods_host="gpp_venus_ws.mixoftix.net", zone="Venus", tokens="TLC")
-    ET.SubElement(gpp_m, "graph", domain="gpp_pluto.mixoftix.net", ods_host="gpp_pluto_ws.mixoftix.net", zone="Pluto", tokens="TLC")
+    ET.SubElement(gpp_m, "graph", domain="gpp_mars.mixoftix.net", ods_host="gpp_mars_ws.mixoftix.net", zone="Mars", tokens="GPP")
 
     # Testnet endpoints
     tn = ET.SubElement(net_ep, "testnet")
@@ -97,8 +95,8 @@ def _build_default_endpoints_tree() -> ET.ElementTree:
     zkl_t = ET.SubElement(tn, "zkl", updated_utc=stamp, manifest_url="wallet.mixoftix.net", protocol="https")
     ET.SubElement(zkl_t, "endpoint", coin="azm", rpc_url="")
 
-    gpp_t = ET.SubElement(tn, "gpp", updated_utc=stamp, manifest_url="wallet.mixoftix.net", protocol="https")
-    ET.SubElement(gpp_t, "graph", domain="gpp_test.mixoftix.net", ods_host="gpp_test_ws.mixoftix.net", zone="Testnet", tokens="TLC,2ZR")
+    gpp_t = ET.SubElement(tn, "gpp", updated_utc=stamp, manifest_url="wallet.mixoftix.net", protocol="http")
+    ET.SubElement(gpp_t, "graph", domain="gpp_test.mixoftix.net", ods_host="gpp_test_ws.mixoftix.net", zone="Testnet", tokens="GPP,2ZR,IRR")
 
     # Exchanges
     exch = ET.SubElement(net_ep, "exchanges", default_source="Auto", updated_utc=stamp, manifest_url="wallet.mixoftix.net", protocol="https")
@@ -173,7 +171,7 @@ class TallyBoxEndpointManager:
             dom = g.attrib.get("domain", "").strip()
             ods = g.attrib.get("ods_host", "").strip()
             zone = g.attrib.get("zone", dom).strip()
-            toks_raw = g.attrib.get("tokens", "TLC").strip().upper()
+            toks_raw = g.attrib.get("tokens", "GPP").strip().upper()
             tok_list = [t.strip() for t in toks_raw.split(",") if t.strip()]
             if want_coin and want_coin not in tok_list:
                 continue

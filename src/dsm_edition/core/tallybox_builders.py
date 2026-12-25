@@ -9,7 +9,7 @@ Direct Python port of all 5 C# testbench transaction builders in unified order:
 - Family 2: EVM  (ETH / BNB EIP-1559 Type-2; ETC Legacy EIP-155)
 - Family 3: SOL  (SOL 150B transfer; USDC/EURC/USDT 214B TransferChecked & 320B +ATA)
 - Family 4: ZKL  (AZM nnmod251|zklock168 session lock rotation A_n -> A_{n+1})
-- Family 5: GPP  (TLC / 2ZR secp256r1 22-field tilde-delimited broadcast parcel)
+- Family 5: GPP  (GPP / 2ZR / IRR secp256r1 22-field tilde-delimited broadcast parcel)
 
 Copyright (c) 2026 shahiN Noursalehi. All rights reserved.
 Licensed for academic, research, and audit purposes only (see LICENSE).
@@ -677,27 +677,11 @@ class TxBuilderZkl:
             signature_hex=sig_bytes.hex(),
         )
 # =========================================================================
-# --- FAMILY 5: GPP (TLC / 2ZR — SECP256R1 DAG PARCEL) ---
+# --- FAMILY 5: GPP (GPP / IRR / 2ZR — SECP256R1 DAG PARCEL) ---
 # =========================================================================
-GPP_GRAPH_DOMAINS = [
-    "gpp_mars.mixoftix.net",
-    "gpp_venus.mixoftix.net",
-    "gpp_pluto.mixoftix.net",
-]
-GPP_GRAPH_TOKENS = [
-    "TLC,2ZR",
-    "TLC",
-    "TLC",
-]
-GPP_GRAPH_ZONES = [
-    "Mars",
-    "Venus",
-    "Pluto",
-]
-
 @dataclass
 class TxRequestGpp:
-    coin_tag: str = "tlc"
+    coin_tag: str = "gpp"
     is_testnet: bool = False
     account_index: int = 0
     graph_from: str = "gpp_mars.mixoftix.net"
@@ -709,7 +693,7 @@ class TxRequestGpp:
 
     @property
     def coin_symbol_upper(self) -> str:
-        return (self.coin_tag or "tlc").strip().upper()
+        return (self.coin_tag or "gpp").strip().upper()
 
     @property
     def formatted_amount(self) -> str:
@@ -720,20 +704,18 @@ class TxRequestGpp:
         s = f"{self.amount:.8f}".rstrip("0").rstrip(".")
         return s if s else "0"
 
-    def get_curve_path(self) -> str:
-        coin = (self.coin_tag or "tlc").strip().lower()
+    def get_base_curve_path(self) -> str:
         net = "testnet" if self.is_testnet else "mainnet"
-        return f"secp256r1|{coin}|base58|{net}|{self.account_index}"
+        return f"secp256r1|gpp|base58|{net}|{self.account_index}"
+
+    def get_curve_path(self) -> str:
+        coin = self.coin_tag.strip().lower()
+        base = self.get_base_curve_path()
+        return base if coin == "gpp" else f"{base}|{coin}"
 
     def to_wire_frame(self) -> str:
-        if not self.graph_from.strip() or not self.graph_to.strip():
-            raise ValueError("GraphFrom and GraphTo are required.")
         if not TxBuilderGpp.validate_wallet_address(self.wallet_to, self.is_testnet):
-            raise ValueError(
-                "Invalid Testnet TallyBox recipient address (must start with tboxB...)."
-                if self.is_testnet else
-                "Invalid Mainnet TallyBox recipient address (must start with boxB...)."
-            )
+            raise ValueError("Invalid TallyBox recipient address (must start with boxB...).")
         if not (self.amount > 0):
             raise ValueError("GPP transfer amount must be greater than zero.")
 
@@ -742,8 +724,7 @@ class TxRequestGpp:
         g_to_wire = "" if g_from.lower() == g_to.lower() else g_to
 
         w_to = self.wallet_to.strip()
-        raw_b58 = w_to[16:] if self.is_testnet else w_to[15:]
-        recip_wire = f".{raw_b58}" if self.is_testnet else raw_b58
+        recip_wire = w_to[15:]
 
         return f"sign~{self.get_curve_path()}~{g_from}|{g_to_wire}|{recip_wire}|{self.compact_amount}|{self.order_id}|{self.utc_unix}#"
 
@@ -757,40 +738,30 @@ class SignedResultGpp:
 
 class TxBuilderGpp:
     @staticmethod
-    def derive_tallybox_identity(comp_pub33: bytes, is_testnet: bool = False) -> list[str]:
-        """Returns [wallet_address, pubkey_b58]."""
-        if len(comp_pub33) != 33 or comp_pub33[0] not in (0x02, 0x03):
-            raise ValueError("Compressed secp256r1 public key must be 33 bytes.")
-
-        suffix = "1" if comp_pub33[0] == 0x03 else "2"
-        base58_x = tcrypto.base58_encode(comp_pub33[1:33])
-        pubkey_b58 = f"{base58_x}*{suffix}"
-
-        sha = tcrypto.sha256(pubkey_b58.encode("ascii"))
-        base58_raw_wallet = tcrypto.base58_encode(sha)
-        md5_hex = hashlib.md5(base58_raw_wallet.encode("ascii")).hexdigest()
-
-        prefix = "tboxB" if is_testnet else "boxB"
-        wallet_addr = f"{prefix}{md5_hex[:11]}{base58_raw_wallet}"
-        return [wallet_addr, pubkey_b58]
+    def derive_tallybox_identity(pub_bytes33_or_65: bytes, is_testnet: bool = False) -> tuple[str, str]:
+        comp33 = tcrypto.r1_compress_pubkey(pub_bytes33_or_65)
+        prefix_parity = "1" if comp33[0] == 0x03 else "2"
+        pub_b58 = f"{tcrypto.base58_encode(comp33[1:])}*{prefix_parity}"
+        pub_sha = hashlib.sha256(pub_b58.encode("ascii")).digest()
+        raw_wallet_b58 = tcrypto.base58_encode(pub_sha)
+        md5_11 = hashlib.md5(raw_wallet_b58.encode("ascii")).hexdigest()[:11]
+        return f"boxB{md5_11}{raw_wallet_b58}", pub_b58
 
     @staticmethod
-    def validate_wallet_address(address: str, is_testnet: bool) -> bool:
-        if not address:
+    def validate_wallet_address(addr: str, is_testnet: bool = False) -> bool:
+        expected = "boxB"
+        if not addr or not addr.startswith(expected) or len(addr) < (len(expected) + 43):
             return False
-        body = address.strip()
-        if is_testnet:
-            if not body.startswith("tbox"):
-                return False
-            body = body[1:]
-        if len(body) < 40 or not body.startswith("box"):
-            return False
-        if body[3] not in ("A", "B", "C"):
-            return False
-        checksum_md5 = body[4:15]
-        base58_part = body[15:]
-        computed_hex = hashlib.md5(base58_part.encode("ascii")).hexdigest()[:11]
-        return checksum_md5.lower() == computed_hex.lower()
+        md5_part = addr[len(expected):len(expected) + 11]
+        raw_b58 = addr[len(expected) + 11:]
+        return hashlib.md5(raw_b58.encode("ascii")).hexdigest()[:11] == md5_part
+
+    @staticmethod
+    def format_recipient_wire_token(wallet_to: str) -> str:
+        clean = wallet_to.strip()
+        if clean.startswith("boxB"):
+            return clean[15:]
+        raise ValueError("Recipient wallet must start with 'boxB'.")
 
     @staticmethod
     def _parse_canonical_der_to_raw64(der: bytes) -> bytes:

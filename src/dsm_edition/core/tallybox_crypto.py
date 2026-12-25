@@ -347,6 +347,14 @@ def k1_ecrecover(msg_hash_32: bytes, r_32: bytes, s_32: bytes, y_parity: int) ->
     u2 = (s * r_inv) % K1_N
     return _k1_point_add(_k1_scalar_mul(u1, (K1_GX, K1_GY)), _k1_scalar_mul(u2, pt_r))
 
+def r1_compress_pubkey(pub_bytes: bytes) -> bytes:
+    if len(pub_bytes) == 33 and pub_bytes[0] in (0x02, 0x03):
+        return pub_bytes
+    if len(pub_bytes) == 65 and pub_bytes[0] == 0x04:
+        prefix = 0x03 if (pub_bytes[64] & 1) else 0x02
+        return bytes([prefix]) + pub_bytes[1:33]
+    raise ValueError("Invalid secp256r1 public key (expected 33-byte compressed or 65-byte uncompressed).")
+
 def k1_verify_raw(comp_pub_33: bytes, msg_hash_32: bytes, sig_64: bytes) -> bool:
     pt_q = k1_decompress_pubkey(comp_pub_33)
     r = int.from_bytes(sig_64[0:32], "big")
