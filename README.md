@@ -28,7 +28,7 @@ decent_tallybox_python/
     │       ├── tallybox_signer.py    # Unified Wire Signer (Hardware HID/CDC + Virtual XML OLED)
     │       ├── tallybox_network.py   # Multi-chain RPC fetchers, broadcasters & exchange quotes
     │       ├── tallybox_state.py     # XML network endpoint & GPP graph manifest manager
-    │       └── tallybox_builders.py  # Transaction builders & verifiers across 5 coin families
+    │       └── tallybox_builders.py  # Builders & verifiers for 5 coin families + Free Sign/Verify XML
     └── legacy_edition/               # v2.9x — Classic AES-256-CBC Single-Chain GPP Scripts
         ├── tallybox_creation_2_934.py
         └── tallybox_transaction_2_957.py
@@ -50,6 +50,7 @@ The v3.0 edition implements the **Double-Scrambled-Map (`DSM-TSV3`)** storage pr
 3. **Family 3 — SOL (`Ed25519`):** `SOL` (150B transfer), `USDC`, `EURC`, `USDT` (214B `TransferChecked` & 320B idempotent `+ATA` creation)
 4. **Family 4 — ZKL (`nnmod251 | zklock168`):** `AZM` zero-fee session lock rotation ($A_n \rightarrow A_{n+1}$)
 5. **Family 5 — GPP (`secp256r1` DAG):** `GPP`, `IRR`, `2ZR` (`dmz_dw.asmx` balance/history & `dmz_ods.asmx` parcel broadcast)
+6. **Free Sign & Free Verify (`secp256k1`, `secp256r1`, `ed25519`):** Timestamped message/invoice signing (`[ACP]`), portable `<tallysafe_attestation>` XML export/import, and dual Host + Hardware/Virtual OLED **`Sign Check`** verification (`verify~`)
 
 ### Usage (`src/dsm_edition/`)
 ```bash
