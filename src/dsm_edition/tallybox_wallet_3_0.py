@@ -20,7 +20,7 @@ import os
 import sys
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 import core.tallybox_crypto as tcrypto
 import tallybox_entropy_3_0 as tentropy
@@ -120,6 +120,23 @@ def wire_sign_frame(signer: tsigner.TallyWireSigner, wire_frame: str) -> str:
     if payload.lower().startswith("err") or not payload:
         raise RuntimeError(f"Signer error: {resp}")
     return payload
+
+def wire_verify_frame(signer: tsigner.TallyWireSigner, wire_frame: str) -> str:
+    print(f"[WIRE >>] {wire_frame}")
+    resp = signer.send_frame(wire_frame, timeout_sec=60.0)
+    parts = tsigner.split_wire_frame(resp)
+    payload = parts[2]
+
+    if payload.lower().startswith("wait"):
+        print(f"[OLED] Device state: {payload} -> Inspect 'Sign Check' on TallySafe OLED & press [OK]...")
+        resp = signer.wait_next_frame(timeout_sec=60.0)
+        parts = tsigner.split_wire_frame(resp)
+        payload = parts[2]
+
+    if payload.lower().startswith("err") or not payload:
+        raise RuntimeError(f"Verifier error: {resp}")
+    return payload
+
 # =========================================================================
 # --- 2. SESSION-LOCKED VAULT INITIALIZATION (XML vs. HARD) ---
 # =========================================================================
@@ -805,6 +822,127 @@ def workflow_family_gpp(sess: WalletSession) -> None:
                 print("[ERR] Invalid option.")
                 
 # =========================================================================
+# --- 7B. FREE SIGN & FREE VERIFY (OFFLINE XML ATTESTATION) ---
+# =========================================================================
+def workflow_free_sign(sess: WalletSession) -> None:
+    curves = ["secp256k1", "secp256r1", "ed25519"]
+    net_code = "testnet" if sess.is_testnet else "mainnet"
+
+    while True:
+        print_session_header(sess, "Main / Free Sign")
+        for i, c in enumerate(curves, 1):
+            print(f"{path_banner(str(i) + ')')} {c}")
+        print("----------------------------")
+        print(f"{path_banner('0)')} Back to Main")
+
+        choice = input("Select Curve: ").strip().lower()
+        if choice in ("0", "b", "back"):
+            return
+        if choice in ("1", "secp256k1"):
+            curve = "secp256k1"
+        elif choice in ("2", "secp256r1"):
+            curve = "secp256r1"
+        elif choice in ("3", "ed25519"):
+            curve = "ed25519"
+        else:
+            print("[ERR] Invalid selection.")
+            continue
+
+        path = f"{curve}|general|base58|{net_code}|{sess.account_index}"
+        pub_hex = wire_get_pubkey(sess.signer, path)
+
+        print_session_header(sess, f"Main / Free Sign / {curve}")
+        print_wallet_address(f"Public Key ({path})", pub_hex)
+
+        raw_text = input("\nEnter Input Text to Sign (or Enter to cancel): ").strip()
+        if not raw_text:
+            continue
+
+        default_stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        stamp_in = input(f"Timestamp UTC (default '{default_stamp}'): ").strip()
+        stamp_utc = stamp_in if stamp_in else default_stamp
+
+        sha_only_in = input("Send SHA-256 digest only instead of full readable text? (y/N): ").strip().lower()
+        sha_only = sha_only_in in ("y", "yes")
+        if sha_only:
+            print(f"\n{ANSI_YELLOW_BG} WARNING {ANSI_RESET} In SHA-256 mode, TallySafe OLED displays only a 64-hex hash instead of readable text.")
+            print("          Recommended: Keep disabled for short readable messages; use SHA-256 only for large/multiline files.")
+            proceed = input("Continue with blind SHA-256 mode? (y/N): ").strip().lower()
+            if proceed not in ("y", "yes"):
+                continue
+
+        req = tbuild.TxRequestGeneral(
+            curve=curve,
+            is_testnet=sess.is_testnet,
+            account_index=sess.account_index,
+            raw_text=raw_text,
+            timestamp_utc=stamp_utc,
+            send_sha256_only=sha_only,
+        )
+
+        print(f"\n[SHA256] {req.compute_sha256_hex()}")
+        print(f"[MODE  ] {'SHA-256 Digest Only (64 hex)' if sha_only else 'Full Stamped Text (Human-Readable OLED)'}")
+
+        sig_b64 = wire_sign_frame(sess.signer, req.to_wire_frame())
+        res = tbuild.TxBuilderGeneral.verify_and_assemble(req, pub_hex, sig_b64)
+
+        print("\n============== FREE SIGN VERIFIED OK ==============")
+        print(f"  Path       : {res.curve_path}")
+        print(f"  Public Key : {res.pubkey_hex}")
+        print(f"  Timestamp  : {res.timestamp_utc}")
+        print(f"  SHA-256    : {res.sha256_hex}")
+        print(f"  Signed Mode: {'SHA-256 Digest Only' if res.signed_sha256_only else 'Full Stamped Text'}")
+        print(f"  Sig (B64)  : {res.signature_b64}")
+        print("===================================================")
+
+        default_xml = f"tallysafe_sign_{res.curve}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.xml"
+        xml_in = input(f"\nExport Signed XML filename (default '{default_xml}', or 0 to bypass): ").strip()
+        if xml_in != "0":
+            xml_path = xml_in if xml_in else default_xml
+            tbuild.TxBuilderGeneral.save_attestation_xml(xml_path, res)
+            print(f"[OK] Saved attestation XML -> {xml_path}")
+            input("\nPress Enter to continue...")
+
+
+def workflow_free_verify(sess: WalletSession) -> None:
+    print_session_header(sess, "Main / Free Verify")
+    xml_path = input("\nPaste signed XML file path/name (or Enter to cancel): ").strip().strip('"')
+    if not xml_path:
+        return
+
+    loaded = tbuild.TxBuilderGeneral.load_attestation_xml(xml_path)
+    host_valid, sha_hex, wire_payload = tbuild.TxBuilderGeneral.verify_detached(
+        loaded.curve,
+        loaded.pubkey_hex,
+        loaded.signature_b64,
+        loaded.message_text,
+        loaded.timestamp_utc,
+        loaded.signed_sha256_only,
+    )
+
+    print("\n============== FREE VERIFY RESULT ===============")
+    print(f"  XML File   : {xml_path}")
+    print(f"  Curve      : {loaded.curve} ({'Testnet' if loaded.is_testnet else 'Mainnet'})")
+    print(f"  Public Key : {loaded.pubkey_hex}")
+    print(f"  Timestamp  : {loaded.timestamp_utc or '(none)'}")
+    print(f"  Message    : {loaded.message_text}")
+    print(f"  SHA-256    : {sha_hex}")
+    print(f"  Mode       : {'SHA-256 Digest Only' if loaded.signed_sha256_only else 'Full Stamped Text'}")
+    print(f"  Host Check : {'VALID OK' if host_valid else 'INVALID SIGNATURE'}")
+
+    if any(ch in wire_payload for ch in ("#", "\r", "\n")):
+        print("  Device OLED: Skipped (payload contains '#' or newline).")
+    else:
+        verdict = wire_verify_frame(
+            sess.signer,
+            f"verify~{loaded.curve}~{loaded.pubkey_hex}|{loaded.signature_b64}|{wire_payload}#",
+        )
+        print(f"  Device OLED: verify~{loaded.curve}~{verdict}")
+    print("=================================================")
+    input("\nPress Enter to continue...")
+
+
+# =========================================================================
 # --- 8. MAIN SESSION LOOP ---
 # =========================================================================
 def main() -> None:
@@ -828,13 +966,15 @@ def main() -> None:
             print(f"{path_banner('3)')} Family 3: SOL  (SOL / USDC / EURC / USDT)")
             print(f"{path_banner('4)')} Family 4: ZKL  (AZM — nnmod251)")
             print(f"{path_banner('5)')} Family 5: GPP  (GPP / 2ZR / IRR)")
+            print(f"{path_banner('6)')} Free Sign      (General Message & XML Export)")
+            print(f"{path_banner('7)')} Free Verify    (Import Signed XML & OLED Check)")
             print("------------------------------------------------------------")
             print(f"{path_banner('A)')} Change Wallet Account #")
             print(f"{path_banner('N)')} Toggle Mainnet / Testnet")
             print("----------------------------")
             print(f"{path_banner('Q)')} Quit & Zeroize Session")
 
-            choice = input("\nSelect option (1..5, A, N, or Q): ").strip().lower()
+            choice = input("\nSelect option (1..7, A, N, or Q): ").strip().lower()
             try:
                 if choice == "1":
                     workflow_family_utxo(sess)
@@ -846,6 +986,10 @@ def main() -> None:
                     workflow_family_zkl(sess)
                 elif choice == "5":
                     workflow_family_gpp(sess)
+                elif choice == "6":
+                    workflow_free_sign(sess)
+                elif choice == "7":
+                    workflow_free_verify(sess)
                 elif choice == "a":
                     new_a = input(f"Enter new Account # (current {sess.account_index}): ").strip()
                     if new_a.isdigit():

@@ -18,10 +18,12 @@ Commercial use, execution, modification, or redistribution outside this reposito
 MixofTix Was Here!
 """
 
+import os
 import time
 import base64
 import struct
 import hashlib
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 import core.tallybox_crypto as tcrypto
@@ -832,3 +834,174 @@ class TxBuilderGpp:
             signature_b64=clean_b64,
             broadcast_order_csv=order_csv,
         )
+# =========================================================================
+# --- FAMILY 6: GENERAL (FREE SIGN & FREE VERIFY — OFFLINE XML) ---
+# =========================================================================
+@dataclass
+class TxRequestGeneral:
+    curve: str = "secp256k1"   # "secp256k1", "secp256r1", "ed25519"
+    is_testnet: bool = False
+    account_index: int = 0
+    raw_text: str = ""
+    timestamp_utc: str = ""
+    send_sha256_only: bool = False
+
+    @property
+    def normalized_curve(self) -> str:
+        return (self.curve or "secp256k1").strip().lower()
+
+    def get_curve_path(self) -> str:
+        net = "testnet" if self.is_testnet else "mainnet"
+        return f"{self.normalized_curve}|general|base58|{net}|{self.account_index}"
+
+    def get_canonical_stamped_text(self) -> str:
+        msg = self.raw_text or ""
+        stamp = (self.timestamp_utc or "").strip()
+        return f"{msg}|{stamp}" if stamp else msg
+
+    def compute_sha256_hex(self) -> str:
+        return hashlib.sha256(self.get_canonical_stamped_text().encode("utf-8")).hexdigest()
+
+    def get_wire_payload_text(self) -> str:
+        return self.compute_sha256_hex() if self.send_sha256_only else self.get_canonical_stamped_text()
+
+    def to_wire_frame(self) -> str:
+        if not self.raw_text:
+            raise ValueError("Input text cannot be empty.")
+        payload = self.get_wire_payload_text()
+        if any(ch in payload for ch in ("#", "\r", "\n")):
+            raise ValueError("Raw text cannot contain '#', '\\r', or '\\n' (use SHA-256 mode for multiline text).")
+        return f"sign~{self.get_curve_path()}~{payload}#"
+
+@dataclass
+class SignedResultGeneral:
+    curve: str = "secp256k1"
+    is_testnet: bool = False
+    curve_path: str = ""
+    pubkey_hex: str = ""
+    message_text: str = ""
+    timestamp_utc: str = ""
+    sha256_hex: str = ""
+    signed_wire_payload: str = ""
+    signed_sha256_only: bool = False
+    signature_b64: str = ""
+    signature_hex: str = ""
+
+class TxBuilderGeneral:
+    SUPPORTED_CURVES = ("secp256k1", "secp256r1", "ed25519")
+
+    @classmethod
+    def _verify_raw(cls, curve: str, pub_bytes: bytes, msg_sha256: bytes, sig_bytes: bytes) -> bool:
+        if curve == "secp256k1":
+            return tcrypto.k1_verify_raw(pub_bytes, msg_sha256, sig_bytes)
+        if curve == "secp256r1":
+            return tcrypto.r1_verify_raw(pub_bytes, msg_sha256, sig_bytes)
+        if curve == "ed25519":
+            return tcrypto.ed25519_verify(pub_bytes, msg_sha256, sig_bytes)
+        raise ValueError(f"Unsupported curve '{curve}'.")
+
+    @classmethod
+    def verify_and_assemble(cls, req: TxRequestGeneral, pub_hex: str, sig_b64: str) -> SignedResultGeneral:
+        curve = req.normalized_curve
+        if curve not in cls.SUPPORTED_CURVES:
+            raise ValueError(f"Unsupported curve '{req.curve}'.")
+        clean_b64 = sig_b64.strip()
+        sig_bytes = base64.b64decode(clean_b64)
+        if len(sig_bytes) != 64:
+            raise ValueError(f"Expected 64-byte signature, got {len(sig_bytes)} bytes.")
+
+        pub_bytes = tcrypto.hex_to_bytes(pub_hex.strip())
+        wire_payload = req.get_wire_payload_text()
+        msg_sha256 = hashlib.sha256(wire_payload.encode("utf-8")).digest()
+
+        if not cls._verify_raw(curve, pub_bytes, msg_sha256, sig_bytes):
+            raise ValueError(f"Cryptographic signature verification failed on {curve}!")
+
+        return SignedResultGeneral(
+            curve=curve,
+            is_testnet=req.is_testnet,
+            curve_path=req.get_curve_path(),
+            pubkey_hex=pub_hex.strip(),
+            message_text=req.raw_text or "",
+            timestamp_utc=(req.timestamp_utc or "").strip(),
+            sha256_hex=req.compute_sha256_hex(),
+            signed_wire_payload=wire_payload,
+            signed_sha256_only=req.send_sha256_only,
+            signature_b64=clean_b64,
+            signature_hex=sig_bytes.hex(),
+        )
+
+    @staticmethod
+    def save_attestation_xml(file_path: str, res: SignedResultGeneral) -> None:
+        root = ET.Element("tallysafe_attestation", version="1.0")
+        ET.SubElement(root, "curve").text = res.curve
+        ET.SubElement(root, "network").text = "testnet" if res.is_testnet else "mainnet"
+        ET.SubElement(root, "path").text = res.curve_path
+        ET.SubElement(root, "pubkey").text = res.pubkey_hex
+        ET.SubElement(root, "timestamp_utc").text = res.timestamp_utc
+        ET.SubElement(root, "sha256").text = res.sha256_hex
+        ET.SubElement(root, "sha256_only").text = "true" if res.signed_sha256_only else "false"
+        ET.SubElement(root, "message").text = res.message_text
+        ET.SubElement(root, "signature_b64").text = res.signature_b64
+        ET.indent(root, space="  ")
+        xml_out = '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="unicode")
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(xml_out)
+
+    @staticmethod
+    def load_attestation_xml(file_path: str) -> SignedResultGeneral:
+        if not os.path.exists(file_path):
+            raise FileNotFoundError(f"Attestation XML file not found: {file_path}")
+        tree = ET.parse(file_path)
+        root = tree.getroot()
+        if root is None or root.tag.lower() != "tallysafe_attestation":
+            raise ValueError("Expected <tallysafe_attestation> root element.")
+
+        curve = (root.findtext("curve") or "secp256k1").strip().lower()
+        is_test = (root.findtext("network") or "mainnet").strip().lower() == "testnet"
+        path = (root.findtext("path") or "").strip()
+        pubkey = (root.findtext("pubkey") or "").strip()
+        stamp = (root.findtext("timestamp_utc") or "").strip()
+        sha_only = (root.findtext("sha256_only") or "false").strip().lower() == "true"
+        msg = root.findtext("message") or ""
+        sig_b64 = (root.findtext("signature_b64") or "").strip()
+
+        probe = TxRequestGeneral(
+            curve=curve, is_testnet=is_test, raw_text=msg, timestamp_utc=stamp, send_sha256_only=sha_only
+        )
+        sig_bytes = base64.b64decode(sig_b64)
+        return SignedResultGeneral(
+            curve=curve,
+            is_testnet=is_test,
+            curve_path=path,
+            pubkey_hex=pubkey,
+            message_text=msg,
+            timestamp_utc=stamp,
+            sha256_hex=probe.compute_sha256_hex(),
+            signed_wire_payload=probe.get_wire_payload_text(),
+            signed_sha256_only=sha_only,
+            signature_b64=sig_b64,
+            signature_hex=sig_bytes.hex(),
+        )
+
+    @classmethod
+    def verify_detached(
+        cls, curve: str, pub_hex: str, sig_b64: str, raw_text: str, timestamp_utc: str, sha256_only: bool
+    ) -> tuple[bool, str, str]:
+        norm_curve = (curve or "secp256k1").strip().lower()
+        probe = TxRequestGeneral(
+            curve=norm_curve, raw_text=raw_text or "", timestamp_utc=timestamp_utc or "", send_sha256_only=sha256_only
+        )
+        sha_hex = probe.compute_sha256_hex()
+        wire_payload = probe.get_wire_payload_text()
+        if not wire_payload:
+            raise ValueError("Input text cannot be empty.")
+
+        pub_bytes = tcrypto.hex_to_bytes(pub_hex.strip())
+        sig_bytes = base64.b64decode(sig_b64.strip())
+        if len(sig_bytes) != 64:
+            raise ValueError(f"Expected 64-byte signature, got {len(sig_bytes)} bytes.")
+
+        msg_sha256 = hashlib.sha256(wire_payload.encode("utf-8")).digest()
+        valid = cls._verify_raw(norm_curve, pub_bytes, msg_sha256, sig_bytes)
+        return valid, sha_hex, wire_payload

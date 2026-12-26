@@ -350,6 +350,42 @@ class SoftwareXmlVaultSigner(TallyWireSigner):
             else:
                 return
 
+    def _prompt_virtual_oled_verify(self, rows_5: list[str], full_expand_text: str = "") -> None:
+        """Exact mirror of STM32 STATE_VERIFY_RESULT ('Sign Check' OLED with [OK] & [EXP])."""
+        if self._auto_approve:
+            return
+
+        padded = [(r[:21]).ljust(23) for r in rows_5[:5]]
+        while len(padded) < 5:
+            padded.append(" " * 23)
+
+        has_expand = len(full_expand_text) > 21
+        inv = "\033[7m"
+        dim = "\033[2m"
+        rst = "\033[0m"
+
+        while True:
+            print("\n  [TallyBox Virtual OLED]")
+            print("  +-------------------------+")
+            print(f"  | {'Sign Check':<23} |")
+            print("  +-------------------------+")
+            for line in padded:
+                print(f"  | {line} |")
+            print("  +-------------------------+")
+            b1 = f"{inv} OK  {rst}"
+            b2 = f"{inv} EXP {rst}" if has_expand else f"{dim}  .  {rst}"
+            b3 = f"{dim}  .  {rst}"
+            b4 = f"{dim}  .  {rst}"
+            print(f"  | {b1} {b2} {b3} {b4} |")
+            print("  +-------------------------+")
+
+            prompt_txt = "  Press Enter for [OK], or [e = EXP] to view full text: " if has_expand else "  Press Enter for [OK] to exit: "
+            ans = input(prompt_txt).strip().lower()
+            if has_expand and ans in ("e", "exp", "expand"):
+                self._show_virtual_oled_expanded(full_expand_text)
+            else:
+                return
+
 
     def send_frame(self, frame: str, timeout_sec: float = 60.0) -> str:
         parts = split_wire_frame(frame)
@@ -399,6 +435,10 @@ class SoftwareXmlVaultSigner(TallyWireSigner):
             except Exception as exc:
                 return f"publock~{curve_or_coin}~err_nn:{exc}#"
 
+        # 4B. verify~<curve>~<pub_hex>|<sig_b64>|<raw_msg>#
+        if cmd == "verify":
+            return self._handle_verify_command(curve_or_coin.strip().lower(), payload)
+
         # 5. sign~<domain_path>~<tx_payload>#
         if cmd == "sign":
             return self._handle_sign_command(curve_or_coin, payload)
@@ -407,6 +447,18 @@ class SoftwareXmlVaultSigner(TallyWireSigner):
 
     def wait_next_frame(self, timeout_sec: float = 60.0) -> str:
         raise RuntimeError("SoftwareXmlVaultSigner handles approval synchronously inside send_frame().")
+
+    @staticmethod
+    def _der_to_raw64(der: bytes) -> bytes:
+        r_len = der[3]
+        r_b = der[4:4 + r_len]
+        s_len = der[5 + r_len]
+        s_b = der[6 + r_len:6 + r_len + s_len]
+        if r_b and r_b[0] == 0:
+            r_b = r_b[1:]
+        if s_b and s_b[0] == 0:
+            s_b = s_b[1:]
+        return r_b.rjust(32, b"\x00") + s_b.rjust(32, b"\x00")
 
     def _handle_sign_command(self, domain_path: str, payload: str) -> str:
         """
@@ -666,6 +718,79 @@ class SoftwareXmlVaultSigner(TallyWireSigner):
                 der_sig = tcrypto.sign_digest_r1_der(priv_32, sighash)
                 return f"sign~{domain_path}~{base64.b64encode(der_sig).decode('ascii')}#"
 
+            # -------------------------------------------------------------
+            # FAMILY 6: GENERAL (<curve>|general|base58|<net>|<acct>)
+            # -------------------------------------------------------------
+            if coin == "general" and edition == "base58" and curve in ("secp256k1", "secp256r1", "ed25519"):
+                if not payload:
+                    return f"sign~{domain_path}~err_fmt#"
+
+                rows = [
+                    f"Curve: {curve}",
+                    "Domain: general",
+                    f"Edition: {edition}",
+                    f"Chain: {chain_tag}",
+                    f"Msg: {payload[:16]}",
+                ]
+                if not self._prompt_virtual_oled_approval("Sign?", rows, payload):
+                    return f"sign~{domain_path}~rejected#"
+
+                digest = tcrypto.sha256(payload.encode("utf-8"))
+                if curve == "secp256k1":
+                    der = tcrypto.sign_digest_k1_der_sighash(priv_32, digest, 0x01)
+                    raw64 = self._der_to_raw64(der[:-1])
+                elif curve == "secp256r1":
+                    der = tcrypto.sign_digest_r1_der(priv_32, digest)
+                    raw64 = self._der_to_raw64(der)
+                else:
+                    raw64 = tcrypto.sign_message_ed25519(priv_32, digest)
+
+                return f"sign~{domain_path}~{base64.b64encode(raw64).decode('ascii')}#"
+
+
             return f"sign~{domain_path}~err_coin#"
         except Exception as exc:
             return f"sign~{domain_path}~err_sign:{exc}#"
+
+    def _handle_verify_command(self, curve: str, payload: str) -> str:
+        if curve not in ("secp256k1", "secp256r1", "ed25519"):
+            return "verify~err~curve#"
+        parts = payload.split("|", 2)
+        if len(parts) != 3 or not parts[0] or not parts[1] or not parts[2]:
+            return "verify~err~fmt#"
+
+        pub_hex, sig_b64, raw_msg = parts[0].strip(), parts[1].strip(), parts[2]
+        expected_len = 66 if curve in ("secp256k1", "secp256r1") else 64
+        if len(pub_hex) != expected_len:
+            return "verify~err~fmt#"
+
+        try:
+            pub_bytes = tcrypto.hex_to_bytes(pub_hex)
+            sig_bytes = base64.b64decode(sig_b64)
+            if len(sig_bytes) != 64:
+                return "verify~err~fmt#"
+            msg_sha256 = hashlib.sha256(raw_msg.encode("utf-8")).digest()
+            if curve == "secp256k1":
+                valid = tcrypto.k1_verify_raw(pub_bytes, msg_sha256, sig_bytes)
+            elif curve == "secp256r1":
+                valid = tcrypto.r1_verify_raw(pub_bytes, msg_sha256, sig_bytes)
+            else:
+                valid = tcrypto.ed25519_verify(pub_bytes, msg_sha256, sig_bytes)
+        except Exception:
+            return "verify~err~fmt#"
+
+        if "|" in raw_msg:
+            msg_part, stamp_part = raw_msg.rsplit("|", 1)
+        else:
+            msg_part = raw_msg
+            stamp_part = "(SHA-256)" if len(raw_msg) == 64 else "None"
+
+        rows = [
+            f"Curve: {curve}",
+            f"Pub: {pub_hex[:6]}..{pub_hex[-6:]}",
+            f"Stamp: {stamp_part[:14]}",
+            f"Msg: {msg_part[:16]}",
+            "Verdict: Verified" if valid else "Verdict: Failed",
+        ]
+        self._prompt_virtual_oled_verify(rows, raw_msg)
+        return f"verify~{curve}~{'valid' if valid else 'invalid'}#"
